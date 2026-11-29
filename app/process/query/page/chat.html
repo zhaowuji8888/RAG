@@ -455,7 +455,7 @@
       return keywords.some(k => t.includes(k));
     }
 
-    function renderAnswerWithImages(containerEl, answerText, candidateImageUrls){
+    function renderAnswerWithImages(containerEl, answerText, candidateImageUrls, citations = []){
       const { text, images: imagesFromBlock } = parseAnswerAndImages(answerText);
       const candidates = Array.isArray(candidateImageUrls)
         ? candidateImageUrls.map(normalizeUrl).filter(isImageUrl)
@@ -516,6 +516,14 @@
         }
         containerEl.appendChild(imgWrap);
       }
+      for(const source of citations){
+        const details = document.createElement('details');
+        const summary = document.createElement('summary');
+        const location = source.section === 'default' && source.chunk_id != null ? '片段 ' + source.chunk_id : source.section;
+        summary.textContent = ['[' + source.source + ']', source.document, source.version, location, source.url].filter(Boolean).join(' · ');
+        details.append(summary, document.createTextNode(source.quote));
+        containerEl.appendChild(details);
+      }
     }
 
     function addUserMsg(text){
@@ -546,7 +554,7 @@
       scrollToBottom();
     }
 
-    function addBotMsgWithTime(text, ts, imageUrls){
+    function addBotMsgWithTime(text, ts, imageUrls, citations){
       const id = 'bot-his-' + Math.random().toString(36).slice(2);
       const html = `
         <div class="msg bot" id="${id}">
@@ -561,7 +569,7 @@
       const el = document.getElementById(id);
       if(el){
         const answerEl = el.querySelector('.answer');
-        renderAnswerWithImages(answerEl, text || '', imageUrls || []);
+        renderAnswerWithImages(answerEl, text || '', imageUrls || [], citations);
       }
       scrollToBottom();
     }
@@ -621,7 +629,7 @@
       }
     }
 
-    function finalizeBotAnswer(botMsgEl, answer, error, imageUrls){
+    function finalizeBotAnswer(botMsgEl, answer, error, imageUrls, citations){
       const bubble = botMsgEl.querySelector('.bubble');
       const progress = botMsgEl.querySelector('details.progress');
       const err = (error || '').trim();
@@ -650,7 +658,7 @@
       const answerEl = document.createElement('div');
       answerEl.className = 'answer';
       bubble.appendChild(answerEl);
-      renderAnswerWithImages(answerEl, answer || '', imageUrls || []);
+      renderAnswerWithImages(answerEl, answer || '', imageUrls || [], citations);
       if(progressEl) bubble.appendChild(progressEl);
     }
 
@@ -678,7 +686,7 @@
           if(item.role === 'user'){
             addUserMsgWithTime(item.text || '', item.ts);
           }else{
-            addBotMsgWithTime(item.text || '', item.ts, item.image_urls || []);
+            addBotMsgWithTime(item.text || '', item.ts, item.image_urls || [], item.citations || []);
           }
         }
         scrollToBottom();
@@ -713,12 +721,12 @@
 
           if(data.status === 'completed'){
             if(typing) typing.remove();
-            finalizeBotAnswer(botMsgEl, data.answer, data.error, data.image_urls || []);
+            finalizeBotAnswer(botMsgEl, data.answer, data.error, data.image_urls || [], data.citations || []);
             clearInterval(interval);
             sendBtn.disabled = false;
           }else if(data.status === 'failed'){
             if(typing) typing.remove();
-            finalizeBotAnswer(botMsgEl, data.answer, data.error || 'failed', data.image_urls || []);
+            finalizeBotAnswer(botMsgEl, data.answer, data.error || 'failed', data.image_urls || [], data.citations || []);
             clearInterval(interval);
             sendBtn.disabled = false;
           }
@@ -750,7 +758,7 @@
           // 非流式：直接拿到结果
           // data: { session_id, answer, done_list, error, message }
           renderProgress(botMsgEl, data.done_list || [], [], 'completed');
-          finalizeBotAnswer(botMsgEl, data.answer, data.error, data.image_urls || []);
+          finalizeBotAnswer(botMsgEl, data.answer, data.error, data.image_urls || [], data.citations || []);
           sendBtn.disabled = false;
           return;
         }
@@ -808,7 +816,7 @@
             const d = JSON.parse(e.data || '{}');
             // 流式 delta 可能不包含“【图片】/图片列表”，最终包的 d.answer 才是完整答案；优先使用 d.answer
             const finalText = (d && typeof d.answer === 'string' && d.answer.trim().length > 0) ? d.answer : (rawAnswerText || answerEl.textContent || '');
-            renderAnswerWithImages(answerEl, finalText, d.image_urls || []);
+            renderAnswerWithImages(answerEl, finalText, d.image_urls || [], d.citations || []);
           }catch(_){}
           es.close();
           sendBtn.disabled = false;
@@ -824,7 +832,7 @@
           try{
             const d = JSON.parse(e.data || '{}');
             const finalText = (d && typeof d.answer === 'string' && d.answer.trim().length > 0) ? d.answer : (rawAnswerText || answerEl.textContent || '');
-            renderAnswerWithImages(answerEl, finalText, d.image_urls || []);
+            renderAnswerWithImages(answerEl, finalText, d.image_urls || [], d.citations || []);
           }catch(_){}
           es.close();
           sendBtn.disabled = false;

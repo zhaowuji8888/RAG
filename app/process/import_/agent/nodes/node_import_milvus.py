@@ -15,13 +15,13 @@ def node_import_milvus(state: ImportGraphState) -> ImportGraphState:
           1. 日志+任务处理
           2. 参数校验(chunks不为空)
           3. 如果没有准备集合,我们创建集合(集合 schema indexs...)
-          4. 删除旧数据根据item_name
-          5. 插入本次的数据集合
+          4. 写入新版本的切片
+          5. 切换文档的可见版本
           6. 日志+任务处理
     """
     # 入库是导入链最后一步，开始后意味着前面的解析、切分和向量化都已完成。
     add_running_task(state["task_id"], "node_import_milvus")
-    # 具体的建集合、删旧数据、插入新切片逻辑都封装在 rag 层 service 中。
+    # 发布清单的切换由入库服务统一处理。
     state = index_chunks(state)
     add_done_task(state["task_id"], "node_import_milvus")
     return state

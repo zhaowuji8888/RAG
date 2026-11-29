@@ -97,6 +97,8 @@ async def sse_generator(session_id: str, request: Request):
                 break
 
             yield _sse_pack(event, data)
+            if event in (SSEEvent.FINAL, SSEEvent.ERROR):
+                break
     except (asyncio.CancelledError, ConnectionResetError, BrokenPipeError):
         print(f"[SSE] Client disconnected (Cancelled/Reset/Pipe): {session_id}")
         # 生成器被取消/对端断开：静默退出

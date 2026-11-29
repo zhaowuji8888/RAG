@@ -104,10 +104,13 @@ def upsert_item_name(item_name: str, file_title: str, dense_vector: list[float],
     milvus_client = milvus_gateway.client()
     prepare_item_name_collection()
     safe_item_name = escape_milvus_string(item_name)
-    milvus_client.delete(
+    existing = milvus_client.query(
         collection_name=milvus_gateway.item_name_collection,
         filter=f"item_name == '{safe_item_name}'",
+        output_fields=["pk"], limit=1, consistency_level="Strong",
     )
+    if existing:
+        return
     milvus_client.insert(
         collection_name=milvus_gateway.item_name_collection,
         data=[
@@ -127,7 +130,7 @@ def recognize_and_index_item_name(state: dict) -> dict:
     # 从前若干个切片拼接上下文，给模型一个足够稳定的识别窗口。
     context = build_document_context(chunks)
     # 让模型输出当前文档对应的主体名，识别失败时会回退到文件标题。
-    item_name = recognize_item_name(context, file_title)
+    item_name = state.get("item_name") or recognize_item_name(context, file_title)
     state["item_name"] = item_name
     state["chunks"] = apply_item_name(chunks, item_name)
     # 主体名本身也会生成向量，便于查询阶段做主体确认。

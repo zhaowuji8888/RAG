@@ -1,0 +1,30 @@
+{"id":"Q01","question":"TMP117 在 -20 至 50 °C 内的最大温度误差是多少？","evidence":["TMP117-电气参数/温区误差"],"required":["±0.1"]}
+{"id":"Q02","question":"TMP117 若覆盖 -40 至 70 °C，误差上限是多少？","evidence":["TMP117-电气参数/温区误差"],"required":["±0.15"]}
+{"id":"Q03","question":"TMP117 在 -55 至 150 °C 内的最大误差是多少？","evidence":["TMP117-电气参数/温区误差"],"required":["±0.3"]}
+{"id":"Q04","question":"TMP117 做全温区 -55 至 150 °C 测试时电源下限是多少？","evidence":["TMP117-电气参数/供电范围"],"required":["1.8V"]}
+{"id":"Q05","question":"TMP117 仅在 -55 至 70 °C 工作时最低可用多少伏？","evidence":["TMP117-电气参数/供电范围"],"required":["1.7V"]}
+{"id":"Q06","question":"TMP117 供电最高可以到多少伏？","evidence":["TMP117-电气参数/供电范围"],"required":["5.5V"]}
+{"id":"Q07","question":"TMP117 转换结果有多少位？","evidence":["TMP117-电气参数/转换分辨率"],"required":["16位"]}
+{"id":"Q08","question":"TMP117 温度读数的一个 LSB 约为多少？","evidence":["TMP117-电气参数/转换分辨率"],"required":["0.0078°C"]}
+{"id":"Q09","question":"TMP117 的通用 EEPROM 容量是多少位？","evidence":["TMP117-电气参数/通用存储"],"required":["48位"]}
+{"id":"Q10","question":"TMP117 的关断电流在摘要中列为多少？","evidence":["TMP117-电气参数/功耗"],"required":["150nA"]}
+{"id":"Q11","question":"TMP117 的串行接口支持哪些协议？","evidence":["TMP117-电气参数/串行接口"],"required":["I2C","SMBus"]}
+{"id":"Q12","question":"TMP117 读取器件 ID 的寄存器地址是多少？","evidence":["TMP117-寄存器核对/器件标识"],"required":["0x0F"]}
+{"id":"Q13","question":"TMP117 器件 ID 寄存器复位值是多少？","evidence":["TMP117-寄存器核对/器件标识"],"required":["0x0117"]}
+{"id":"Q14","question":"TMP117 器件 ID 寄存器能写入吗？","evidence":["TMP117-寄存器核对/器件标识"],"required":["只读"]}
+{"id":"Q15","question":"TMP117 的 Temp_Offset 地址是多少？","evidence":["TMP117-寄存器核对/数字偏移"],"required":["0x07"]}
+{"id":"Q16","question":"TMP117 哪个 EEPROM 寄存器存有应保留的追溯信息？","evidence":["TMP117-寄存器核对/追溯信息"],"required":["EEPROM3"]}
+{"id":"Q17","question":"TMP116 在 -10 至 85 °C 免校准测试的最大误差是多少？","evidence":["TMP116-电气参数/温区误差"],"required":["±0.2"]}
+{"id":"Q18","question":"TMP116N 在 -40 至 125 °C 的最大误差是多少？","evidence":["TMP116-电气参数/N型温区"],"required":["±0.4"]}
+{"id":"Q19","question":"TMP116 的最低工作电源电压是多少？","evidence":["TMP116-电气参数/供电范围"],"required":["1.9V"]}
+{"id":"Q20","question":"TMP116 关断电流在摘要中列为多少？","evidence":["TMP116-电气参数/功耗"],"required":["250nA"]}
+{"id":"Q21","question":"TMP116 可以在同一总线上接多少个器件？","evidence":["TMP116-电气参数/总线容量"],"required":["4个"]}
+{"id":"Q22","question":"TMP116 在 1 Hz 转换周期下的典型电流是多少？","evidence":["TMP116-电气参数/功耗"],"required":["3.5μA"]}
+{"id":"Q23","question":"分别列出 TMP116 和 TMP117 的通用 EEPROM 容量。","evidence":["TMP116-电气参数/通用存储","TMP117-电气参数/通用存储"],"required":["64位","48位"]}
+{"id":"Q24","question":"比较 TMP116 与 TMP117 的关断电流。","evidence":["TMP116-电气参数/功耗","TMP117-电气参数/功耗"],"required":["250nA","150nA"]}
+{"id":"Q25","question":"核对 TMP117：供电上限和器件 ID 的寄存器地址各是多少？","evidence":["TMP117-电气参数/供电范围","TMP117-寄存器核对/器件标识"],"required":["5.5V","0x0F"]}
+{"id":"Q26","question":"TMP116 与 TMP117 的最低供电电压分别是多少？TMP117 按覆盖 -55 至 150 °C 的条件回答。","evidence":["TMP116-电气参数/供电范围","TMP117-电气参数/供电范围"],"required":["1.9V","1.8V"]}
+{"id":"Q27","question":"昨天测试的 TMP117 批次直通率是多少？","evidence":[],"required":[]}
+{"id":"Q28","question":"本产线给 TMP116 设置的复测次数是多少？","evidence":[],"required":[]}
+{"id":"Q29","question":"上述 TMP116 资料给出的 1 Hz 转换电流保证最大值是多少？","evidence":[],"required":[]}
+{"id":"Q30","question":"TMP117 的生产测试程序 Git 提交号是什么？","evidence":[],"required":[]}

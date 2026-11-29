@@ -11,6 +11,8 @@ class ImportGraphState(TypedDict):
     TypedDict 让我们在代码中能有自动补全和类型检查。
     使用字典式访问（如state["session_id"]、state.get("embedding_chunks")）
     """
+    document_id: str
+    document_version: str
     task_id: str          # 任务唯一ID，用于追踪日志
 
     # --- 流程控制标记 ---

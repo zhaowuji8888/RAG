@@ -4,6 +4,7 @@
 from app.shared.runtime.logger import logger, step_log
 from app.infra.llm import llm_provider
 from app.infra.vectorstore import milvus_gateway
+from app.rag.document_versions import manifest_collection, visibility_filter
 
 
 RETRIEVAL_DEFAULT_LIMIT = 5
@@ -22,7 +23,8 @@ def search_embedding(state: dict) -> list[dict]:
         list[dict]: 普通向量检索得到的文档切块列表。
     """
     item_names, rewritten_query = validate_retrieval_state(state)
-    return search_chunks(rewritten_query=rewritten_query, item_names=item_names)
+    return search_chunks(rewritten_query=rewritten_query, item_names=item_names,
+                         visibility=state.get("visibility"))
 
 
 @step_log("validate_retrieval_state")
@@ -55,7 +57,10 @@ def build_item_name_expr(item_names: list[str]) -> str:
     Returns:
         str: 适用于 Milvus 查询的表达式字符串。
     """
-    return f"item_name in {item_names}"
+    manifests = manifest_collection(milvus_gateway.chunks_collection)
+    records = manifests.find({"item_name": {"$in": item_names}},
+                            {"item_name": 1, "legacy_titles": 1, "publication": 1})
+    return visibility_filter(item_names, records)
 
 
 @step_log("normalize_retrieved_chunk")
@@ -71,12 +76,14 @@ def normalize_retrieved_chunk(chunk: dict) -> dict:
     """
     entity = chunk.get("entity", chunk)
     return {
-        "chunk_id": chunk.get("id") or entity.get("chunk_id"),
+        "chunk_id": chunk.get("id", entity.get("chunk_id")),
         "item_name": entity.get("item_name", ""),
         "title": entity.get("title"),
         "parent_title": entity.get("parent_title"),
         "part": entity.get("part"),
         "file_title": entity.get("file_title"),
+        "version": entity.get("version"),
+        "document_id": entity.get("document_id") or entity.get("file_title"),
         "content": entity.get("content", ""),
         "score": chunk.get("distance", 0.0),
         "type": "milvus",
@@ -90,6 +97,8 @@ def search_chunks(
     rewritten_query: str,
     item_names: list[str],
     limit: int = RETRIEVAL_DEFAULT_LIMIT,
+    visibility: str | None = None,
+    dense_only: bool = False,
 ) -> list[dict]:
     """
     基于改写问题执行一次混合向量检索。
@@ -107,10 +116,20 @@ def search_chunks(
     dense_vector = embedding_result["dense"][0]
     sparse_vector = embedding_result["sparse"][0]
     # 基于主体过滤条件构造混合检索请求，限定召回范围只落在当前产品内。
+    expr = visibility or build_item_name_expr(item_names)
+    fields = ["chunk_id", "item_name", "content", "title", "parent_title", "part",
+              "file_title", "version", "document_id"]
+    if dense_only:
+        resp = milvus_gateway.client().search(
+            collection_name=milvus_gateway.chunks_collection, data=[dense_vector],
+            anns_field="dense_vector", filter=expr, limit=limit,
+            search_params={"metric_type": "IP"}, output_fields=fields, consistency_level="Strong",
+        )
+        return [normalize_retrieved_chunk(chunk) for chunk in (resp[0] if resp else [])]
     reqs = milvus_gateway.create_requests(
         dense_vector,
         sparse_vector,
-        expr=build_item_name_expr(item_names),
+        expr=expr,
         limit=limit,
     )
     # 混合检索后会把 Milvus 原始结果统一整理成查询链内部标准结构。
@@ -120,6 +139,8 @@ def search_chunks(
         ranker_weights=RETRIEVAL_RANKER_WEIGHTS,
         norm_score=True,
         limit=limit,
-        output_fields=["chunk_id", "item_name", "content", "title", "parent_title", "part", "file_title"],
+        output_fields=fields,
     )
+    if resp is None:
+        raise RuntimeError("Milvus 检索失败")
     return [normalize_retrieved_chunk(chunk) for chunk in (resp[0] if resp else [])]

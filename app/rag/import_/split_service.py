@@ -2,6 +2,7 @@
 文档切块服务模块，负责 Markdown 清洗、标题切分与二次细分。
 """
 import json
+from app.rag.table_chunks import split_around_tables
 import re
 from pathlib import Path
 from typing import Any
@@ -52,11 +53,11 @@ def split_by_titles(md_content: str, file_title: str) -> list[dict]:
             continue
 
         if reg.match(line) and not is_code_block:
-            if current_title and len(current_title_lines) > 1:
+            if any(row.strip() for row in current_title_lines) and (not current_title or len(current_title_lines) > 1):
                 chunks.append(
                     {
                         "content": "\n".join(current_title_lines),
-                        "title": current_title,
+                        "title": current_title or "前言",
                         "file_title": file_title,
                     }
                 )
@@ -125,7 +126,8 @@ def _split_long_section(section: dict[str, Any], max_length: int = CHUNK_MAX_SIZ
 
     # 切分正文并组装子章节（带完整元信息，便于溯源）
     sub_sections: list[dict[str, Any]] = []
-    for idx, chunk in enumerate(splitter.split_text(body), start=1):
+    parts = split_around_tables(body, available_len, splitter.split_text)
+    for idx, chunk in enumerate(parts, start=1):
         # 清理空内容：跳过切分后的空字符串
         text = chunk.strip()
         if not text:
@@ -173,7 +175,9 @@ def _merge_short_sections(
         # 合并条件：1.当前块长度不足阈值 2.与下一块同父标题（同属一个原章节）
         current_content = current_chunk.get("content", "")
         is_current_short = len(current_content) < min_length
-        is_same_parent = current_chunk.get("parent_title") == sec.get("parent_title")
+        is_same_parent = (current_chunk.get("parent_title") or current_chunk["title"]) == (
+            sec.get("parent_title") or sec["title"]
+        )
 
         if is_current_short and is_same_parent:
             # 合并前清理：去掉下一块开头重复的父标题，避免内容冗余

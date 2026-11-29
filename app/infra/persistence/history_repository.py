@@ -23,6 +23,7 @@ class HistoryRepository:
         item_names: list[str] | None = None,
         image_urls: list[str] | None = None,
         message_id: str | None = None,
+        citations: list[dict] | None = None,
     ) -> str:
         return save_chat_message(
             session_id=session_id,
@@ -32,6 +33,7 @@ class HistoryRepository:
             item_names=item_names,
             image_urls=image_urls,
             message_id=message_id,
+            citations=citations,
         )
 
     def clear_session(self, session_id: str) -> int:

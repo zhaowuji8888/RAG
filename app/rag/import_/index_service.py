@@ -2,6 +2,7 @@
 入库服务模块，负责创建 Milvus 集合并写入切块数据。
 """
 from pymilvus import DataType
+from app.rag.document_versions import manifest_collection, publish_document
 
 from app.shared.runtime.logger import logger, step_log
 from app.infra.vectorstore import milvus_gateway
@@ -43,7 +44,7 @@ def prepare_chunks_collection() -> None:
     schema.add_field(field_name="item_name", datatype=DataType.VARCHAR, max_length=MILVUS_DEFAULT_VARCHAR_MAX_LENGTH)
     schema.add_field(field_name="title", datatype=DataType.VARCHAR, max_length=MILVUS_DEFAULT_VARCHAR_MAX_LENGTH)
     schema.add_field(field_name="parent_title", datatype=DataType.VARCHAR, max_length=MILVUS_DEFAULT_VARCHAR_MAX_LENGTH)
-    schema.add_field(field_name="part", datatype=DataType.INT8)
+    schema.add_field(field_name="part", datatype=DataType.INT32)
     schema.add_field(field_name="content", datatype=DataType.VARCHAR, max_length=MILVUS_CHUNK_CONTENT_MAX_LENGTH)
     schema.add_field(field_name="dense_vector", datatype=DataType.FLOAT_VECTOR, dim=MILVUS_VECTOR_DIM)
     schema.add_field(field_name="sparse_vector", datatype=DataType.SPARSE_FLOAT_VECTOR)
@@ -65,33 +66,27 @@ def prepare_chunks_collection() -> None:
     milvus_client.create_collection(collection_name=collection_name, schema=schema, index_params=index_params)
 
 
-@step_log("remove_old_chunks")
-def remove_old_chunks(item_name: str) -> None:
-    milvus_gateway.client().delete(
-        collection_name=milvus_gateway.chunks_collection,
-        filter=f"item_name=='{item_name}'",
-    )
-
-
 @step_log("insert_chunks")
-def insert_chunks(chunks: list[dict]) -> None:
+def insert_chunks(chunks: list[dict]) -> int:
     result = milvus_gateway.client().insert(
         collection_name=milvus_gateway.chunks_collection,
         data=chunks,
     )
     logger.info(f"插入数据成功! 总条数:{result.get('insert_count', 0)}")
-    logger.info(f"插入数据主键回显:{result.get('ids', [])}")
+    return result["insert_count"]
 
 
 @step_log("index_chunks")
 def index_chunks(state: dict) -> dict:
-    # 先校验切片存在，避免把空数据写入向量库。
+    # 先校验切片存在，避免发布空版本。
     chunks = require_chunks(state)
     # 集合不存在时先自动创建，保证首次导入也能直接跑通。
     prepare_chunks_collection()
-    item_name = state.get("item_name", "")
-    # 同一主体重复导入时先删旧数据，保持当前导入结果覆盖旧版本。
-    if item_name:
-        remove_old_chunks(item_name)
-    insert_chunks(chunks)
+    manifests = manifest_collection(milvus_gateway.chunks_collection)
+
+    def discard(batch: str) -> None:
+        milvus_gateway.client().delete(collection_name=milvus_gateway.chunks_collection,
+                                       filter=f'$meta["publication"] == "{batch}"')
+
+    publish_document(state, chunks, manifests, insert_chunks, discard)
     return state

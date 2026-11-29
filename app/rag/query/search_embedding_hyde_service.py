@@ -22,7 +22,8 @@ def search_embedding_hyde(state: dict) -> list[dict]:
         list[dict]: HyDE 检索得到的文档切块列表。
     """
     item_names, rewritten_query = validate_retrieval_state(state)
-    _, chunks = search_chunks_with_hyde(rewritten_query=rewritten_query, item_names=item_names)
+    _, chunks = search_chunks_with_hyde(rewritten_query=rewritten_query, item_names=item_names,
+                                        visibility=state.get("visibility"))
     return chunks
 
 
@@ -49,6 +50,7 @@ def search_chunks_with_hyde(
     rewritten_query: str,
     item_names: list[str],
     limit: int = 5,
+    visibility: str | None = None,
 ) -> tuple[str, list[dict]]:
     """
     先生成 HyDE 假设答案，再基于拼接查询执行混合检索。
@@ -64,5 +66,6 @@ def search_chunks_with_hyde(
     # HyDE 的核心就是先补一段假设答案，再扩展检索查询表达。
     hyde_answer = generate_hyde_answer(rewritten_query)
     hybrid_query = f"{rewritten_query},{hyde_answer}"
-    chunks = search_chunks(rewritten_query=hybrid_query, item_names=item_names, limit=limit)
+    chunks = search_chunks(rewritten_query=hybrid_query, item_names=item_names, limit=limit,
+                           visibility=visibility)
     return hyde_answer, chunks

@@ -13,6 +13,7 @@ class QueryRequest(BaseModel):
 
 
 class QueryResponse(BaseModel):
+    citations: list[dict] = Field(default_factory=list)
     message: str
     session_id: str
     answer: str = ""
@@ -21,6 +22,7 @@ class QueryResponse(BaseModel):
 
 
 class HistoryItem(BaseModel):
+    citations: list[dict] = Field(default_factory=list)
     id: str = Field(default="", alias="_id")
     session_id: str = ""
     role: str = ""

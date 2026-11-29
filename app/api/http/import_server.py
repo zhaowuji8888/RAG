@@ -15,10 +15,11 @@ if __package__ in (None, ""):
     if str(bootstrap_root) not in sys.path:
         sys.path.insert(0, str(bootstrap_root))
 
-from fastapi import BackgroundTasks, FastAPI, File, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
 from starlette.middleware.cors import CORSMiddleware
 
 from app.api.schemas.import_ import ImportStatusResponse, UploadResponse
+from app.api.http.document_versions import router as versions_router
 from app.shared.runtime.logger import PROJECT_ROOT, logger
 from app.process.import_.agent.main_graph import kb_import_app
 from app.process.import_.agent.state import get_default_state
@@ -39,6 +40,7 @@ app = FastAPI(
     description="企业化 RAG 导入服务，负责文件上传、导入执行与状态查询。",
     version="0.2.0",
 )
+app.include_router(versions_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=list(settings.cors_origins) or ["*"],
@@ -60,7 +62,8 @@ def import_html():
 # 后台任务：LangGraph全流程执行
 # 独立于主请求线程，由BackgroundTasks触发，避免阻塞接口响应
 # --------------------------
-def run_graph_task(task_id: str, local_dir: str, local_file_path: str):
+def run_graph_task(task_id: str, local_dir: str, local_file_path: str,
+                   document_id: str = "", document_version: str = "", item_name: str = ""):
     """
     LangGraph全流程执行后台任务
     核心流程：初始化状态 → 流式执行图节点 → 实时更新任务状态 → 异常捕获
@@ -78,6 +81,7 @@ def run_graph_task(task_id: str, local_dir: str, local_file_path: str):
 
         # 2. 初始化LangGraph状态：加载默认状态 + 注入当前任务的核心参数
         init_state = get_default_state()
+        init_state.update(document_id=document_id, document_version=document_version, item_name=item_name)
         init_state["task_id"] = task_id  # 任务ID关联
         init_state["local_dir"] = local_dir  # 任务本地目录
         init_state["local_file_path"] = local_file_path  # 上传文件本地路径
@@ -110,7 +114,10 @@ from pathlib import Path
 @app.post("/upload", summary="文件上传接口", description="支持多文件批量上传，自动触发知识库导入全流程")
 async def upload_files(
     background_tasks: BackgroundTasks,
-    files: List[UploadFile] = File(...)
+    files: List[UploadFile] = File(...),
+    document_id: str = Form(""),
+    document_version: str = Form(""),
+    item_name: str = Form(""),
 ):
     """
     文件上传核心接口（不上传 MinIO）
@@ -124,6 +131,8 @@ async def upload_files(
     :return: 包含上传结果和所有任务ID的JSON响应
     """
     # 1. 构建本地存储根目录：项目根目录/output/YYYYMMDD（按日期分层，方便管理）
+    if document_id and len(files) != 1:
+        raise HTTPException(422, "指定文档 ID 时请每次上传一份文件")
     today_str = datetime.now().strftime("%Y%m%d")
     date_based_root_dir: Path = PROJECT_ROOT / "output" / today_str
 
@@ -160,7 +169,7 @@ async def upload_files(
             run_graph_task,
             task_id,
             str(task_local_dir),
-            str(local_file_abs_path)
+            str(local_file_abs_path), document_id, document_version, item_name
         )
         logger.info(f"[{task_id}] 已将LangGraph全流程加入后台任务，任务已启动")
 

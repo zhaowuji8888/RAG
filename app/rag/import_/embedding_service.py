@@ -43,8 +43,7 @@ def embed_chunks(chunks: list[dict], *, step: int = EMBEDDING_BATCH_SIZE) -> lis
                 chunk_new["sparse_vector"] = result["sparse"][i]
                 chunks_vector.append(chunk_new)
         except Exception as exc:
-            logger.warning(f"index={index}步骤,发生错误,跳过,继续生成向量!!,错误信息:{str(exc)}")
-            continue
+            raise RuntimeError(f"第 {index + 1} 个切片所在批次向量化失败") from exc
     return chunks_vector
 
 

@@ -9,6 +9,7 @@ from app.shared.runtime.logger import logger, step_log
 from app.infra.llm import llm_provider
 from app.infra.persistence import history_repository
 from app.infra.vectorstore import milvus_gateway
+from app.rag.query.search_embedding_service import build_item_name_expr
 
 
 QUERY_HISTORY_LIMIT = 10
@@ -240,5 +241,7 @@ def confirm_item_name(state: dict) -> dict:
         final_result = select_item_names(search_item_name_candidates(item_names))
     # 把主体确认结果和改写后的问题统一写回 state，供后续检索节点使用。
     apply_item_name_result(state, final_result, rewritten_query)
+    if state.get("item_names") and not state.get("answer"):
+        state["visibility"] = build_item_name_expr(state["item_names"])
     save_user_message(state)
     return state

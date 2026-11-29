@@ -42,7 +42,7 @@ def reciprocal_rank_fusion(
     for chunks_list, weight in param_list:
         for rank, chunk in enumerate(chunks_list, start=1):
             chunk_id = chunk.get("chunk_id")
-            if not chunk_id:
+            if chunk_id is None:
                 continue
             score_dict[chunk_id] = score_dict.get(chunk_id, 0.0) + (1.0 / (k + rank)) * weight
             entity_dict.setdefault(chunk_id, chunk)

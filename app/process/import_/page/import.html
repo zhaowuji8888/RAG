@@ -142,6 +142,16 @@
             margin: 2px 0;
             line-height: 1.4;
         }
+        .versions { margin-top: 2rem; border-top: 1px solid #ddd; }
+        .versions select { max-width: 100%; margin: .4rem; }
+        .versions button { padding: .3rem .65rem; cursor: pointer; }
+        #versionRows { list-style: none; padding: 0; }
+        #versionRows li { display: flex; align-items: center; justify-content: space-between;
+                          gap: 1rem; padding: .7rem 0; border-bottom: 1px solid #eee; }
+        #diffResult { overflow-x: auto; }
+        #diffResult table { width: 100%; border-collapse: collapse; }
+        #diffResult td, #diffResult th { text-align: left; vertical-align: top; padding: .5rem; border-bottom: 1px solid #ddd; }
+        #diffResult pre { white-space: pre-wrap; min-width: 10em; }
     </style>
 </head>
 <body>
@@ -149,6 +159,14 @@
 <div class="container">
     <h1>📄 知识库文件导入</h1>
     
+    <details>
+        <summary>上传版本信息（可选）</summary>
+        <p>更新同一份文档时，沿用型号和文档 ID。</p>
+        <label>型号 <input id="uploadModel" placeholder="TMP117"></label>
+        <label>文档 ID <input id="uploadDoc" placeholder="tmp117-datasheet"></label>
+        <label>修订号 <input id="uploadVersion" placeholder="Rev. B"></label>
+    </details>
+    <p id="uploadNotice" role="status"></p>
     <div class="upload-area" id="dropZone" onclick="document.getElementById('fileInput').click()">
         <div class="upload-icon">☁️</div>
         <p>点击或拖拽文件到此处 (PDF/MD)</p>
@@ -158,6 +176,21 @@
     <div id="fileList" class="file-list">
         <!-- 文件列表将在这里生成 -->
     </div>
+    <section class="versions">
+        <h2>文档版本</h2>
+        <label>已发布文档 <select id="publishedDocs"></select></label>
+        <button type="button" id="reloadDocs">刷新</button>
+        <p id="versionStatus" role="status"></p>
+        <ul id="versionRows"></ul>
+        <div id="diffPanel" hidden>
+            <h3>规格表对比</h3>
+            <label>基准版本 <select id="diffBefore"></select></label>
+            <label>目标版本 <select id="diffAfter"></select></label>
+            <button type="button" id="runDiff">对比</button>
+            <p id="diffStatus" role="status"></p>
+            <div id="diffResult"></div>
+        </div>
+    </section>
 </div>
 
 <script>
@@ -167,6 +200,164 @@
     
     // 默认走导入服务同源地址；如你把页面单独打开（file://），回退到导入服务默认端口。
     const API_BASE = location.origin.startsWith('http') ? location.origin : 'http://127.0.0.1:8000';
+
+    const docs = document.getElementById('publishedDocs');
+    const rows = document.getElementById('versionRows');
+    const statusText = document.getElementById('versionStatus');
+    let viewRequest = 0;
+    let diffRequest = 0;
+    const panel = document.getElementById('diffPanel');
+    const before = document.getElementById('diffBefore');
+    const after = document.getElementById('diffAfter');
+    const diffStatus = document.getElementById('diffStatus');
+    const diffResult = document.getElementById('diffResult');
+    const runDiff = document.getElementById('runDiff');
+
+    function resetComparison() {
+        ++diffRequest;
+        diffResult.replaceChildren();
+        diffStatus.textContent = '';
+        runDiff.disabled = before.value === after.value;
+    }
+    before.onchange = after.onchange = resetComparison;
+
+    function evidenceCell(cell, entry, snapshot) {
+        if (!entry) { cell.textContent = '—'; return; }
+        cell.append([entry.value, entry.unit, entry.condition].filter(Boolean).join(' · '));
+        const details = document.createElement('details');
+        const summary = document.createElement('summary');
+        summary.textContent = '查看原文';
+        const source = document.createElement('pre');
+        source.textContent = [entry.document, snapshot.version, entry.section, '切片 ' + entry.chunk_id].join(' · ')
+            + '\n' + entry.quote;
+        details.append(summary, source);
+        cell.append(details);
+    }
+
+    runDiff.onclick = async () => {
+        const request = ++diffRequest;
+        runDiff.disabled = true;
+        diffResult.replaceChildren();
+        diffStatus.textContent = '正在对比…';
+        try {
+            const params = new URLSearchParams({before: before.value, after: after.value});
+            const data = await (await checkedFetch('/documents/' + docs.value + '/compare?' + params)).json();
+            if (request !== diffRequest) return;
+            const skipped = data.skipped_before + data.skipped_after;
+            diffStatus.textContent = (data.rows.length ? '共 ' + data.rows.length + ' 项对照结果' : '未找到可对比的 Markdown 规格行')
+                + (skipped ? '，另有 ' + skipped + ' 行未能解析。' : '。');
+            if (!data.rows.length) return;
+            const table = document.createElement('table');
+            const header = table.createTHead().insertRow();
+            for (const name of ['测试项', '基准 · ' + data.before.version, '目标 · ' + data.after.version, '变更']) {
+                const th = document.createElement('th');
+                th.textContent = name;
+                header.append(th);
+            }
+            const body = table.createTBody();
+            for (const change of data.rows) {
+                const row = body.insertRow();
+                const entry = change.after || change.before;
+                row.insertCell().textContent = [entry.model, entry.parameter, entry.limit].filter(Boolean).join(' · ');
+                evidenceCell(row.insertCell(), change.before, data.before);
+                evidenceCell(row.insertCell(), change.after, data.after);
+                row.insertCell().textContent = [change.status, change.delta].filter(Boolean).join(' ');
+            }
+            diffResult.append(table);
+        } catch (error) {
+            if (request === diffRequest) diffStatus.textContent = error.message;
+        } finally {
+            if (request === diffRequest) runDiff.disabled = before.value === after.value;
+        }
+    };
+
+    async function checkedFetch(path, options) {
+        const res = await fetch(API_BASE + path, options);
+        if (!res.ok) {
+            const body = await res.json().catch(() => ({}));
+            throw new Error(typeof body.detail === 'string' ? body.detail : '请求失败 (' + res.status + ')');
+        }
+        return res;
+    }
+
+    async function showVersions(message = '') {
+        resetComparison();
+        panel.hidden = true;
+        const request = ++viewRequest;
+        const key = docs.value;
+        rows.replaceChildren();
+        if (!key) return;
+        statusText.textContent = '正在读取版本…';
+        try {
+            const data = await (await checkedFetch('/documents/' + key + '/versions')).json();
+            if (request !== viewRequest) return;
+            statusText.textContent = message;
+            if (data.versions.length >= 2) {
+                for (const select of [before, after]) {
+                    select.replaceChildren(...data.versions.map(v => new Option(
+                        v.version + ' · ' + v.publication.slice(0, 8), v.publication)));
+                }
+                after.value = data.active;
+                before.value = data.versions.find(v => v.publication !== data.active).publication;
+                resetComparison();
+                panel.hidden = false;
+            }
+            for (const v of data.versions) {
+                const li = document.createElement('li');
+                const date = v.published_at ? new Date(v.published_at).toLocaleString() : '发布时间未知';
+                li.append(document.createTextNode([v.version, v.title, date, v.publication.slice(0, 8)].join(' · ')));
+                if (v.publication === data.active) {
+                    li.append('当前生效');
+                } else {
+                    const button = document.createElement('button');
+                    button.textContent = '恢复此版';
+                    button.onclick = async () => {
+                        const writeRequest = ++viewRequest;
+                        rows.querySelectorAll('button').forEach(b => { b.disabled = true; });
+                        try {
+                            await checkedFetch('/documents/' + key + '/rollback', {
+                                method: 'POST', headers: {'Content-Type': 'application/json'},
+                                body: JSON.stringify({publication: v.publication, expected_revision: data.revision})
+                            });
+                            if (writeRequest === viewRequest) await refreshDocuments('已恢复到 ' + v.version);
+                        } catch (error) {
+                            if (writeRequest === viewRequest) await showVersions(error.message);
+                        }
+                    };
+                    li.append(button);
+                }
+                rows.append(li);
+            }
+        } catch (error) {
+            if (request === viewRequest) statusText.textContent = error.message;
+        }
+    }
+
+    async function refreshDocuments(message = '') {
+        resetComparison();
+        panel.hidden = true;
+        const request = ++viewRequest;
+        const selected = docs.value;
+        rows.replaceChildren();
+        docs.disabled = true;
+        statusText.textContent = '正在读取文档…';
+        try {
+            const data = await (await checkedFetch('/documents')).json();
+            if (request !== viewRequest) return;
+            docs.replaceChildren(...data.map(d => new Option(
+                [d.item_name, d.title, d.document_id || d.key.slice(0, 8)].join(' · '), d.key)));
+            if (data.some(d => d.key === selected)) docs.value = selected;
+            if (data.length) {
+                docs.disabled = false;
+                await showVersions(message);
+            } else statusText.textContent = '暂无已发布文档';
+        } catch (error) {
+            if (request === viewRequest) statusText.textContent = error.message;
+        }
+    }
+    docs.onchange = () => showVersions();
+    document.getElementById('reloadDocs').onclick = () => refreshDocuments();
+    refreshDocuments();
 
     dropZone.addEventListener('dragover', (e) => {
         e.preventDefault();
@@ -186,10 +377,22 @@
 
     fileInput.addEventListener('change', (e) => {
         handleFiles(e.target.files);
+        fileInput.value = '';
     });
 
     function handleFiles(files) {
-        Array.from(files).forEach(uploadFile);
+        const metadata = {
+            item_name: document.getElementById('uploadModel').value.trim(),
+            document_id: document.getElementById('uploadDoc').value.trim(),
+            document_version: document.getElementById('uploadVersion').value.trim()
+        };
+        const notice = document.getElementById('uploadNotice');
+        if (metadata.document_id && files.length > 1) {
+            notice.textContent = '已指定文档 ID，请一次上传一个版本文件。';
+            return;
+        }
+        notice.textContent = '';
+        Array.from(files).forEach(file => uploadFile(file, metadata));
     }
 
     function updateProgressBar(bar, percentage) {
@@ -201,7 +404,7 @@
         }
     }
 
-    async function uploadFile(file) {
+    async function uploadFile(file, metadata) {
         // 创建文件项UI
         const id = 'file-' + Math.random().toString(36).substr(2, 9);
         const html = `
@@ -232,6 +435,9 @@
         // 构建FormData
         const formData = new FormData();
         formData.append('files', file);
+        for (const [name, value] of Object.entries(metadata)) {
+            if (value) formData.append(name, value);
+        }
 
         try {
             // 1. 上传文件
@@ -328,6 +534,7 @@
                 if (data.status === 'completed') {
                     statusBadge.textContent = '已完成';
                     statusBadge.className = 'status-badge status-completed';
+                    refreshDocuments();
                     updateProgressBar(progressBar, 100);
                     clearInterval(interval);
                 } else if (data.status === 'processing') {

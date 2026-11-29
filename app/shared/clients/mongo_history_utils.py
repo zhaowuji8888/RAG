@@ -55,14 +55,6 @@ class HistoryMongoTool:
 # 定义全局变量：存储HistoryMongoTool的单例实例
 # 作用：避免多次创建HistoryMongoTool实例，从而避免重复建立MongoDB连接
 _history_mongo_tool: HistoryMongoTool | None = None
-# 模块加载时尝试初始化单例实例，实现预加载
-# 目的：将数据库连接的初始化提前到模块加载阶段，避免第一次调用接口时才建立连接（提升首次响应速度）
-try:
-    _history_mongo_tool = HistoryMongoTool()
-except Exception as e:
-    # 初始化失败时仅记录警告日志，不抛出异常
-    # 原因：模块加载阶段的异常可能导致整个程序启动失败，此处保留懒加载兜底（get_history_mongo_tool会再次尝试创建）
-    logger.warning(f"Could not initialize HistoryMongoTool on module load: {e}")
 
 def get_history_mongo_tool() -> HistoryMongoTool:
     """
@@ -109,7 +101,8 @@ def save_chat_message(
         rewritten_query: str = "",
         item_names: list[str] | None = None,
         image_urls: list[str] | None = None,
-        message_id: str | None = None
+        message_id: str | None = None,
+        citations: list[dict] | None = None
 ) -> str:
     """
     写入/更新单条会话记录到MongoDB
@@ -134,6 +127,7 @@ def save_chat_message(
         "rewritten_query": rewritten_query or "",  # 重写查询，空值处理为空字符串
         "item_names": item_names,  # 关联商品名称列表
         "image_urls": image_urls,  # 关联图片URL列表
+        "citations": citations or [],
         "ts": ts  # 时间戳，排序和时间筛选维度
     }
 

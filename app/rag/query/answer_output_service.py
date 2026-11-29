@@ -2,6 +2,7 @@
 答案生成服务模块，负责 Prompt 组装、模型生成与结果回写。
 """
 import re
+from app.rag.evidence import INSUFFICIENT, grounded_lines
 import time
 
 from app.shared.runtime.load_prompt import load_prompt
@@ -53,9 +54,8 @@ def validate_generation_inputs(state: dict) -> tuple[list[dict], list[str], str,
     reranked_docs = state.get("reranked_docs", [])
     item_names = state.get("item_names", [])
     rewritten_query = state.get("rewritten_query") or state.get("original_query")
-    if not reranked_docs or not rewritten_query:
-        logger.error("reranked_docs或者rewritten_query为空,无法使用模型进行答案匹配!")
-        raise ValueError("reranked_docs或者rewritten_query为空,无法使用模型进行答案匹配!")
+    if not rewritten_query:
+        raise ValueError("缺少用户问题")
     return reranked_docs, item_names, rewritten_query, history
 
 
@@ -104,7 +104,9 @@ def build_answer_prompt(
     context_chunk_list = []
     for number, chunk in enumerate(reranked_docs, start=1):
         context_chunk_list.append(
-            f"第{number}块: 标题:{chunk['title']} 匹配度得分:{chunk['score']} 来源:{'网络搜索' if chunk['type'] == 'web' else '向量查询'}\n内容:{chunk['text']}"
+            f"[{number}] {chunk.get('file_title') or chunk.get('title')} "
+            f"{chunk.get('version') or ''} {chunk.get('parent_title') or chunk.get('title')} "
+            f"{chunk.get('item_name') or ''}\n{chunk['text']}"
         )
     context_chunk_str = "\n\n".join(context_chunk_list)
 
@@ -132,21 +134,25 @@ def generate_answer(state: dict, prompt: str) -> str:
     Returns:
         str: 大模型生成的最终答案文本。
     """
-    is_stream = state.get("is_stream", False)
-    session_id = state.get("session_id")
-    lm_client = llm_provider.chat()
-    final_result = ""
-    if is_stream:
-        for chunk in lm_client.stream(prompt):
-            delta_content = chunk.content
-            final_result += delta_content
-            push_to_session(session_id, SSEEvent.DELTA, {"delta": delta_content})
-    else:
-        response = lm_client.invoke(prompt)
-        final_result = response.content
-    set_task_result(session_id, "answer", final_result)
-    state["answer"] = final_result
-    return final_result
+    docs = state.get("reranked_docs", [])
+    stream = state.get("is_stream", False)
+    session_id = state["session_id"]
+    citations = []
+    lines = []
+    if docs:
+        model = llm_provider.chat()
+        deltas = (msg.content for msg in model.stream(prompt)) if stream else [model.invoke(prompt).content]
+        for line, citation in grounded_lines(deltas, docs, state.get("original_query", "")):
+            if stream:
+                push_to_session(session_id, SSEEvent.DELTA, {"delta": ("\n" if lines else "") + line})
+            lines.append(line)
+            citations.append(citation)
+    answer = "\n".join(lines) or INSUFFICIENT
+    if not lines and stream:
+        push_to_session(session_id, SSEEvent.DELTA, {"delta": answer})
+    state.update(answer=answer, citations=citations)
+    set_task_result(session_id, "answer", answer)
+    return answer
 
 
 @step_log("extract_image_urls")
@@ -189,6 +195,7 @@ def save_assistant_message(state: dict) -> None:
         rewritten_query=state.get("rewritten_query") or state.get("original_query"),
         item_names=state.get("item_names", []),
         image_urls=state.get("image_urls", []),
+        citations=state.get("citations", []),
     )
 
 
@@ -208,6 +215,7 @@ def produce_answer(state: dict) -> dict:
         reranked_docs, item_names, rewritten_query, history = validate_generation_inputs(state)
         prompt = build_answer_prompt(reranked_docs, rewritten_query, item_names, history)
         generate_answer(state, prompt)
-        state["image_urls"] = extract_image_urls(reranked_docs)
+        cited = {citation["source"] for citation in state["citations"]}
+        state["image_urls"] = extract_image_urls([doc for i, doc in enumerate(reranked_docs, 1) if i in cited])
     save_assistant_message(state)
     return state

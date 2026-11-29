@@ -98,6 +98,7 @@ def run_stream_query_background(session_id: str, query: str) -> None:
                 "answer": get_task_result(session_id, "answer") or state.get("answer", ""),
                 "status": "completed",
                 "image_urls": state.get("image_urls", []),
+                "citations": state.get("citations", []),
             },
         )
     except Exception as exc:
@@ -156,6 +157,7 @@ def execute_query(query: str, session_id: str | None = None) -> QueryResponse:
         answer=answer,
         done_list=get_done_task_list(final_session_id),
         image_urls=state.get("image_urls", []),
+        citations=state.get("citations", []),
     )
 
 
@@ -178,8 +180,9 @@ def build_history_response(session_id: str, limit: int = 10) -> HistoryResponse:
             role=record.get("role", ""),
             text=record.get("text", ""),
             rewritten_query=record.get("rewritten_query", ""),
-            item_names=record.get("item_names", []),
-            image_urls=record.get("image_urls", []),
+            item_names=record.get("item_names") or [],
+            image_urls=record.get("image_urls") or [],
+            citations=record.get("citations") or [],
             ts=record.get("ts"),
         )
         for record in records

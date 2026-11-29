@@ -105,7 +105,8 @@ def hybrid_search(client, collection_name, reqs, ranker_weights=(0.5, 0.5), norm
             ranker=rerank,
             limit=limit,
             output_fields=output_fields,
-            search_params=search_params
+            search_params=search_params,
+            consistency_level="Strong",
         )
         # res [[{id:111,distance:0.9,entity:{item_name:烫金机}},{},{},{},{}]]  || data = [1,2,3] => [[],[],[]]
         logger.info(f"Milvus混合搜索完成，集合[{collection_name}]共检索到{len(res[0])}条结果")

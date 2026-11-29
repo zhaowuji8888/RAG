@@ -1,6 +1,8 @@
 """
 重排服务模块，负责多路召回结果整理、打分与动态截断。
 """
+from numbers import Real
+
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.output_parsers import StrOutputParser
 
@@ -49,7 +51,7 @@ def merge_rrf_and_web(rrf_chunks: list[dict], web_search_docs: list[dict]) -> li
     for chunk in rrf_chunks or []:
         final_chunk_list.append(
             {
-                "title": chunk.get("title"),
+                **chunk,
                 "text": chunk.get("content"),
                 "url": None,
                 "type": chunk.get("type", "milvus"),
@@ -150,6 +152,8 @@ def score_and_sort_chunks(state: dict, final_chunk_list: list[dict]) -> list[dic
     reranker = llm_provider.reranker_model()
     question_pairs = build_question_pairs(rewritten_query, final_chunk_list, reranker)
     score_list = reranker.compute_score(question_pairs, normalize=True)
+    if isinstance(score_list, Real):
+        score_list = [score_list]
     for score, chunk in zip(score_list, final_chunk_list):
         chunk["score"] = round(score, 4)
     final_chunk_list.sort(key=lambda x: x.get("score", 0.0), reverse=True)
